@@ -171,10 +171,14 @@
   function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Could not load " + src)); document.head.appendChild(s); }); }
   async function ffmpeg() {
     if (R.ff) return R.ff;
-    if (!window.FFmpegWASM) await loadScript("vendor/ffmpeg.js");
+    try { if (!window.FFmpegWASM) await loadScript("vendor/ffmpeg.js"); } catch (e) { throw new Error("The audio converter is missing from this build. Use .ogg audio files instead."); }
+    const wasmParts = await Promise.all(["vendor/ffmpeg-core.part1.bin", "vendor/ffmpeg-core.part2.bin"].map(async (u) => {
+      const r = await fetch(u); if (!r.ok) throw new Error("The audio converter is missing from this build. Use .ogg audio files instead."); return r.arrayBuffer();
+    }));
+    const wasmUrl = URL.createObjectURL(new Blob(wasmParts, { type: "application/wasm" }));
     const ff = new window.FFmpegWASM.FFmpeg();
     ff.on("progress", (e) => { if (Number.isFinite(e && e.progress)) busy(true, "Converting audio to .ogg", "Encoding…", 20 + Math.min(1, Math.max(0, e.progress)) * 70); });
-    await ff.load({ coreURL: absUrl("vendor/ffmpeg-core.js"), wasmURL: absUrl("vendor/ffmpeg-core.wasm") });
+    await ff.load({ coreURL: absUrl("vendor/ffmpeg-core.js"), wasmURL: wasmUrl });
     R.ff = ff; return ff;
   }
   async function toOgg(raw, name) {
